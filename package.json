@@ -1,0 +1,17 @@
+{
+  "name": "gemini-code",
+  "version": "1.0.0",
+  "description": "Assistente de arquivos com IA para Windows",
+  "author": "Gemini Code",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --win --publish never" },
+  "devDependencies": { "electron": "44.11.6", "electron-builder": "26.18.1" },
+  "build": {
+    "appId": "com.arquivoscomia.app",
+    "productName": "Gemini Code",
+    "files": ["main.js", "preload.js", "index.html", "app.js"],
+    "win": { "target": ["nsis", "portable"] },
+    "nsis": { "artifactName": "GeminiCode-Instalador-${version}.${ext}" },
+    "portable": { "artifactName": "GeminiCode-Portatil-${version}.${ext}" }
+  }
+}

@@ -1,0 +1,11 @@
+GEMINI CODE PARA WINDOWS
+
+1. Envie TODO o conteúdo desta pasta para a raiz do repositório no GitHub.
+   A pasta .github/workflows/build.yml precisa ir junto (o upload pelo site pode ignorá-la;
+   nesse caso use "Add file > Create new file" com esse caminho e cole o conteúdo).
+2. Aba Actions > "Gerar EXE" (roda a cada push, ou clique em "Run workflow").
+3. Baixe o artefato GeminiCode-Windows: tem o instalador e a versão portátil.
+
+O exe não é assinado: o Windows pode mostrar o SmartScreen (Mais informações > Executar assim mesmo).
+No app: engrenagem > Escolher pasta, e coloque sua chave de API.
+Testar no PC com Node instalado: npm install && npm start
