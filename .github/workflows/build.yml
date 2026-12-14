@@ -1,0 +1,61 @@
+
+name: Gerar EXE do Gemini Code
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Compilar para Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verificar arquivos
+        run: |
+          node --version
+          npm --version
+          dir
+          if (!(Test-Path "package.json")) {
+            throw "package.json não encontrado"
+          }
+          if (!(Test-Path "main.js")) {
+            throw "main.js não encontrado"
+          }
+
+      - name: Instalar dependências
+        run: npm install --no-audit --no-fund
+
+      - name: Compilar aplicativos
+        run: npm run dist
+
+      - name: Conferir executáveis
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -Filter *.exe
+          if (!(Get-ChildItem dist -Filter *.exe)) {
+            throw "Nenhum arquivo EXE foi gerado"
+          }
+
+      - name: Disponibilizar executáveis
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeminiCode-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
