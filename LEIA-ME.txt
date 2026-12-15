@@ -10,6 +10,9 @@ O exe não é assinado: o Windows pode mostrar o SmartScreen (Mais informações
 No app: engrenagem, coloque sua chave de API.
 Testar no PC com Node instalado: npm install && npm start
 
+INSTALAR APPS: peça "instale o OBS Studio", "instale o TikTok" etc. A IA instala só apps do catálogo (catalog.js, mais de 50) usando o winget,
+   o instalador oficial do Windows, depois de você confirmar. Para incluir outro app, acrescente uma linha em catalog.js (id do winget: "winget search nome").
+
 ACESSO: todos os discos, menos Windows, Program Files, ProgramData, AppData, .ssh e arquivos de inicialização.
 
 PLUGINS: botão 🧩 no topo. O primeiro é o Roblox Studio. Para criar outro, edite plugins.js.

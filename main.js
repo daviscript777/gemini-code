@@ -7,6 +7,7 @@ const { blocked, locked, badExt } = require('./guard');
 const launcher = require('./launcher');
 const installed = require('./installed');
 const { createBridge } = require('./studio');
+const catalog = require('./catalog');
 let bridge = null;   // ponte com o Roblox Studio (criada quando o app abre)
 const { execFile, spawn } = require('child_process');
 const os = require('os');
@@ -100,6 +101,23 @@ const asyncOps = {
     if (full) { const err = await shell.openPath(full); if (err) throw Error(err); }
     else await shell.openExternal('roblox-studio:1+launchmode:edit');
     return true;
+  },
+  // ---- Instalar apps do catálogo (catalog.js) pelo winget ----
+  listInstallable: async filter => catalog.list(filter).map(x => x.name + ' (' + x.cat + ')'),
+  installApp: async name => {
+    const r = catalog.pick(name);
+    if (r.error) throw Error(r.error);
+    const it = r.item;
+    const ok = await dialog.showMessageBox(win, { type: 'question', buttons: ['Instalar', 'Cancelar'], defaultId: 1, cancelId: 1,
+      title: 'Instalar programa', message: 'Instalar ' + it.name + '?',
+      detail: 'O Windows vai baixar direto do fabricante pelo winget (' + (it.source === 'msstore' ? 'Microsoft Store' : 'repositório oficial do winget') + ', pacote ' + it.id + ').\nO Windows pode pedir permissão de administrador. Pode levar alguns minutos.' });
+    if (ok.response !== 0) return false;
+    const out = await new Promise(res => execFile('winget', catalog.args(it), { windowsHide: true, timeout: 1200000, maxBuffer: 8e6, encoding: 'utf8' }, (err, so, se) => res({ err, text: String(so || '') + String(se || '') })));
+    const tail = out.text.replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(-300);
+    if (!out.err) return 'INSTALADO: ' + it.name + ' foi instalado.';
+    if (out.err.code === 'ENOENT') throw Error('O winget não está disponível neste Windows. Ele vem no "Instalador de Aplicativo" da Microsoft Store (atualize-o) ou no Windows 11.');
+    if (out.err.code === -1978335135 || /already installed|j[aá] est[aá] instalado/i.test(out.text)) return 'JÁ INSTALADO: ' + it.name + ' já está no computador.';
+    throw Error('Não consegui instalar ' + it.name + ' (código ' + out.err.code + '). ' + tail);
   },
   // ---- Ponte com o Roblox Studio aberto ----
   studioStatus: async () => {
