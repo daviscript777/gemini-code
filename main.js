@@ -18,6 +18,33 @@ const apps_dirs = () => { const h = os.homedir(), pd = process.env.ProgramData, 
 const PS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $k='\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty ('HKLM:'+$k),('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'),('HKCU:'+$k) -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Select-Object DisplayName,DisplayVersion,UninstallString,SystemComponent,ParentKeyName,QuietUninstallString,PSPath | ConvertTo-Json -Compress";
 const readInstalled = () => new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { maxBuffer: 16e6, windowsHide: true, timeout: 30000 },
   (err, out) => err ? rej(Error('Não consegui ler a lista de programas instalados.')) : res(installed.normalize(out))));
+
+// ---- winget (no Windows 10 antigo ele pode não existir: o app instala sozinho, com confirmação) ----
+const runQuiet = (exe, args, ms = 30000) => new Promise(res => execFile(exe, args, { windowsHide: true, timeout: ms, encoding: 'utf8' }, err => res(!err)));
+const wingetPaths = () => ['winget', process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe')].filter(Boolean);
+async function findWinget() { for (const p of wingetPaths()) if (await runQuiet(p, ['--version'])) return p; return null; }
+const WINGET_PS = [
+  "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $ProgressPreference='SilentlyContinue'",
+  "$d=Join-Path $env:TEMP 'gc-winget'; New-Item -ItemType Directory -Force $d | Out-Null",
+  "$base='https://github.com/microsoft/winget-cli/releases/latest/download/'",
+  "Invoke-WebRequest ($base+'DesktopAppInstaller_Dependencies.zip') -OutFile (Join-Path $d 'deps.zip') -UseBasicParsing",
+  "Invoke-WebRequest ($base+'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle') -OutFile (Join-Path $d 'winget.msixbundle') -UseBasicParsing",
+  "Expand-Archive (Join-Path $d 'deps.zip') (Join-Path $d 'deps') -Force",
+  "Get-ChildItem (Join-Path $d 'deps\\x64') -Filter *.appx | ForEach-Object { Add-AppxPackage $_.FullName -ErrorAction SilentlyContinue }",
+  "Add-AppxPackage (Join-Path $d 'winget.msixbundle')"
+].join('; ');
+async function ensureWinget() {
+  let w = await findWinget();
+  if (w) return w;
+  const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Instalar o winget', 'Cancelar'], defaultId: 1, cancelId: 1,
+    title: 'Instalador do Windows', message: 'Este computador ainda não tem o winget (instalador oficial da Microsoft).',
+    detail: 'Para instalar apps, o Gemini Code pode instalar o winget agora: baixa o pacote oficial do GitHub da Microsoft (github.com/microsoft/winget-cli) e instala. Leva cerca de 1 a 3 minutos e precisa de internet.' });
+  if (r.response !== 0) return null;
+  await runQuiet('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WINGET_PS], 600000);
+  w = await findWinget();
+  if (!w) throw Error('Não consegui instalar o winget automaticamente. Instale o "Instalador de Aplicativo" na Microsoft Store (ou em aka.ms/getwinget), reinicie o Gemini Code e tente de novo.');
+  return w;
+}
 const drives = () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(l => fs.existsSync(l + ':\\'));
 
 // Caminhos no formato C:/Users/... ; segue atalhos/junctions antes de aplicar as regras
@@ -112,7 +139,9 @@ const asyncOps = {
       title: 'Instalar programa', message: 'Instalar ' + it.name + '?',
       detail: 'O Windows vai baixar direto do fabricante pelo winget (' + (it.source === 'msstore' ? 'Microsoft Store' : 'repositório oficial do winget') + ', pacote ' + it.id + ').\nO Windows pode pedir permissão de administrador. Pode levar alguns minutos.' });
     if (ok.response !== 0) return false;
-    const out = await new Promise(res => execFile('winget', catalog.args(it), { windowsHide: true, timeout: 1200000, maxBuffer: 8e6, encoding: 'utf8' }, (err, so, se) => res({ err, text: String(so || '') + String(se || '') })));
+    const wg = await ensureWinget();
+    if (!wg) return false;
+    const out = await new Promise(res => execFile(wg, catalog.args(it), { windowsHide: true, timeout: 1200000, maxBuffer: 8e6, encoding: 'utf8' }, (err, so, se) => res({ err, text: String(so || '') + String(se || '') })));
     const tail = out.text.replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(-300);
     if (!out.err) return 'INSTALADO: ' + it.name + ' foi instalado.';
     if (out.err.code === 'ENOENT') throw Error('O winget não está disponível neste Windows. Ele vem no "Instalador de Aplicativo" da Microsoft Store (atualize-o) ou no Windows 11.');
