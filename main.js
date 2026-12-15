@@ -1,11 +1,15 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
 let win;
-const { blocked, locked } = require('./guard');
+const { blocked, locked, badExt } = require('./guard');
+const launcher = require('./launcher');
 const os = require('os');
 const EXTRA = ['SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'APPDATA', 'LOCALAPPDATA'].map(k => process.env[k]);
+const apps_dirs = () => { const h = os.homedir(), pd = process.env.ProgramData, ad = process.env.APPDATA, pub = process.env.PUBLIC;
+  return [pd && path.join(pd, 'Microsoft/Windows/Start Menu/Programs'), ad && path.join(ad, 'Microsoft/Windows/Start Menu/Programs'),
+    path.join(h, 'Desktop'), path.join(h, 'OneDrive/Desktop'), pub && path.join(pub, 'Desktop')]; };
 const drives = () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(l => fs.existsSync(l + ':\\'));
 
 // Caminhos no formato C:/Users/... ; segue atalhos/junctions antes de aplicar as regras
@@ -52,10 +56,11 @@ const ops = {
       return JSON.stringify({ text: buf.toString('utf8', 0, n), next: off + n });
     } finally { fs.closeSync(fd); }
   },
-  writeText: (rel, text) => { fs.writeFileSync(notRoot(safe(rel)), text, 'utf8'); return true; },
+  writeText: (rel, text) => { fs.writeFileSync(badExt(notRoot(safe(rel))), text, 'utf8'); return true; },
   mkdir: rel => { fs.mkdirSync(safe(rel), { recursive: true }); return true; },
   rename: (rel, name) => {
     if (!name || name === '.' || name === '..' || /[\\/:]/.test(name)) throw Error('Nome inválido.');
+    badExt(name);
     const from = notRoot(safe(rel)), to = path.join(path.dirname(from), name);
     if (from.toLowerCase() !== to.toLowerCase()) free(to);
     fs.renameSync(from, to);
@@ -64,9 +69,9 @@ const ops = {
 };
 
 const asyncOps = {
-  copyFile: async (a, b) => { await fs.promises.copyFile(safe(a), safe(b), fs.constants.COPYFILE_EXCL); return true; },
+  copyFile: async (a, b) => { await fs.promises.copyFile(safe(a), badExt(safe(b)), fs.constants.COPYFILE_EXCL); return true; },
   moveFile: async (a, b) => {
-    const from = notRoot(safe(a)), to = free(safe(b));
+    const from = notRoot(safe(a)), to = free(badExt(safe(b)));
     try { await fs.promises.rename(from, to); }
     catch (e) {
       if (e.code !== 'EXDEV') throw e;            // outro disco: copia e depois apaga a origem
@@ -74,6 +79,46 @@ const asyncOps = {
       await fs.promises.unlink(from);
     }
     return true;
+  },
+  // Abre o Roblox Studio (ou um lugar .rbxl/.rbxlx). A confirmação é uma janela nativa do Windows.
+  openStudio: async rel => {
+    let full = null;
+    if (rel) {
+      full = safe(rel);
+      if (!/\.rbxlx?$/i.test(full) || !fs.existsSync(full) || !fs.statSync(full).isFile()) throw Error('Só abro arquivos .rbxl ou .rbxlx existentes.');
+    }
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Abrir', 'Cancelar'], defaultId: 1, cancelId: 1,
+      title: 'Roblox Studio', message: full ? 'A IA quer abrir no Roblox Studio:\n' + full : 'A IA quer abrir o Roblox Studio.' });
+    if (r.response !== 0) return false;
+    if (full) { const err = await shell.openPath(full); if (err) throw Error(err); }
+    else await shell.openExternal('roblox-studio:1+launchmode:edit');
+    return true;
+  },
+  // Abre um site no navegador padrão. Só http/https, com confirmação nativa mostrando o endereço.
+  openUrl: async raw => {
+    let u;
+    try { u = new URL(String(raw)); } catch { throw Error('Endereço inválido.'); }
+    if (!/^https?:$/.test(u.protocol)) throw Error('Só abro endereços http ou https.');
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Abrir', 'Cancelar'], defaultId: 1, cancelId: 1,
+      title: 'Abrir site', message: 'A IA quer abrir este site no navegador:\n' + u.href.slice(0, 300) });
+    if (r.response !== 0) return false;
+    await shell.openExternal(u.href);
+    return true;
+  },
+  // Programas e jogos instalados (só atalhos do Menu Iniciar / Área de Trabalho)
+  listLaunchable: async filter => {
+    const q = String(filter || '').toLowerCase(), h = os.homedir();
+    return launcher.scan(apps_dirs()).map(x => x.name).filter(n => n.toLowerCase().includes(q)).slice(0, 300);
+  },
+  openApp: async name => {
+    const r = launcher.pick(launcher.scan(apps_dirs()), name);
+    if (r.error) throw Error(r.error);
+    const ok = await dialog.showMessageBox(win, { type: 'question', buttons: ['Abrir', 'Cancelar'], defaultId: 1, cancelId: 1,
+      title: 'Abrir programa', message: 'A IA quer abrir: ' + r.item.name });
+    if (ok.response !== 0) return false;
+    const err = await shell.openPath(r.item.file);
+    if (err) throw Error(err);
+    return r.item.name;
   },
   // vai para a Lixeira do Windows, não apaga de vez
   delete: async rel => { await shell.trashItem(notRoot(safe(rel))); return true; }

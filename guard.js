@@ -20,4 +20,7 @@ function locked(full) {
   if (p[0] !== 'users') return false;
   return p.length <= 3 && (p.length < 3 || KNOWN.some(k => p[2] === k || p[2].startsWith(k + ' - '))); // Users, perfil, Documentos...
 }
-module.exports = { blocked, locked };
+const EXEC = /\.(exe|bat|cmd|com|scr|msi|lnk|url|ps1|vbs|hta|reg|pif)$/i;
+// A IA não cria nem renomeia arquivos para tipos que o Windows executa ou usa como atalho
+function badExt(p) { if (EXEC.test(String(p))) throw Error('Por segurança a IA não cria arquivos desse tipo (.exe, .bat, .lnk...).'); return p; }
+module.exports = { blocked, locked, badExt };
