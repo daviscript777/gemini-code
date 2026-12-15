@@ -9,8 +9,9 @@ const later = op => (...args) => ipcRenderer.invoke('fs-async', op, args);
 // Mesmo nome que o app já usava, agora ligado ao Windows
 contextBridge.exposeInMainWorld('WebToApkFS', {
   isAvailable: () => true,
+  home: sync('home')(),
   hasAccess: sync('hasAccess'), list: sync('list'), readText: sync('readText'),
   readChunk: sync('readChunk'), writeText: sync('writeText'), mkdir: sync('mkdir'), rename: sync('rename'),
-  requestAccess: later('requestAccess'), copyFile: later('copyFile'),
+  copyFile: later('copyFile'),
   moveFile: later('moveFile'), delete: later('delete')
 });

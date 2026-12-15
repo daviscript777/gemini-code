@@ -1,34 +1,41 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-let win, root = null;
-const cfgFile = () => path.join(app.getPath('userData'), 'pasta.json');
+let win;
+const { blocked, locked } = require('./guard');
+const os = require('os');
+const EXTRA = ['SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'APPDATA', 'LOCALAPPDATA'].map(k => process.env[k]);
+const drives = () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(l => fs.existsSync(l + ':\\'));
 
-const inside = (base, p) => {
-  const r = path.relative(base, p);
-  return r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r);
-};
-// Resolve um caminho relativo sem deixar sair da pasta escolhida (nem por atalho/junction)
+// Caminhos no formato C:/Users/... ; segue atalhos/junctions antes de aplicar as regras
 function safe(rel = '') {
-  if (!root) throw Error('Nenhuma pasta escolhida.');
-  const full = path.resolve(root, rel);
+  const m = /^([A-Za-z]):(?:[\\/]+(.*))?$/.exec(String(rel));
+  if (!m || (m[2] || '').includes(':')) throw Error('Use um caminho completo, como C:/Users/nome/Documents.');
+  const full = path.resolve(m[1].toUpperCase() + ':\\', m[2] || '');
   let probe = full;
-  while (!fs.existsSync(probe)) probe = path.dirname(probe);
-  if (!inside(root, full) || !inside(fs.realpathSync(root), fs.realpathSync(probe)))
-    throw Error('Caminho fora da pasta autorizada.');
-  return full;
+  while (!fs.existsSync(probe) && probe !== path.dirname(probe)) probe = path.dirname(probe);
+  const real = path.join(fs.realpathSync.native(probe), path.relative(probe, full));
+  if (real.startsWith('\\\\') || blocked(full, EXTRA) || blocked(real, EXTRA)) throw Error('Pasta protegida do sistema: ' + rel);
+  return real;
 }
-const notRoot = full => { if (full === root) throw Error('Operação não permitida na pasta raiz.'); return full; };
+const notRoot = full => { if (locked(full)) throw Error('Essa pasta é essencial: não pode ser apagada, movida nem renomeada.'); return full; };
 const free = full => { if (fs.existsSync(full)) throw Error('O destino já existe.'); return full; };
 
 const ops = {
-  hasAccess: () => !!root && fs.existsSync(root),
-  list: rel => fs.readdirSync(safe(rel), { withFileTypes: true }).map(d => {
-    let length = 0;
-    try { if (d.isFile()) length = fs.statSync(path.join(safe(rel), d.name)).size; } catch {}
-    return { name: d.name, isDirectory: d.isDirectory(), length };
-  }),
+  home: () => os.homedir().replace(/\\/g, '/'),
+  hasAccess: () => true,
+  list: rel => {
+    if (!rel) return drives().map(l => ({ name: l + ':', isDirectory: true, length: 0 }));
+    const dir = safe(rel);
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter(d => !d.isSymbolicLink() && !blocked(path.join(dir, d.name), EXTRA))
+      .map(d => {
+        let length = 0;
+        try { if (d.isFile()) length = fs.statSync(path.join(dir, d.name)).size; } catch {}
+        return { name: d.name, isDirectory: d.isDirectory(), length };
+      });
+  },
   readText: rel => fs.readFileSync(safe(rel), 'utf8'),
   readChunk: (rel, off, len) => {
     const fd = fs.openSync(safe(rel), 'r');
@@ -57,15 +64,17 @@ const ops = {
 };
 
 const asyncOps = {
-  requestAccess: async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Escolha a pasta que a IA poderá usar', properties: ['openDirectory'] });
-    if (r.canceled) return { success: false };
-    root = path.resolve(r.filePaths[0]);
-    fs.writeFileSync(cfgFile(), JSON.stringify({ root }));
-    return { success: true };
-  },
   copyFile: async (a, b) => { await fs.promises.copyFile(safe(a), safe(b), fs.constants.COPYFILE_EXCL); return true; },
-  moveFile: async (a, b) => { await fs.promises.rename(notRoot(safe(a)), free(safe(b))); return true; },
+  moveFile: async (a, b) => {
+    const from = notRoot(safe(a)), to = free(safe(b));
+    try { await fs.promises.rename(from, to); }
+    catch (e) {
+      if (e.code !== 'EXDEV') throw e;            // outro disco: copia e depois apaga a origem
+      await fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+      await fs.promises.unlink(from);
+    }
+    return true;
+  },
   // vai para a Lixeira do Windows, não apaga de vez
   delete: async rel => { await shell.trashItem(notRoot(safe(rel))); return true; }
 };
@@ -83,7 +92,6 @@ ipcMain.handle('fs-async', (e, op, args) => {
 });
 
 app.whenReady().then(() => {
-  try { root = JSON.parse(fs.readFileSync(cfgFile(), 'utf8')).root; } catch {}
   win = new BrowserWindow({
     width: 960, height: 680, minWidth: 520, minHeight: 400,
     backgroundColor: '#000000', title: 'Gemini Code',

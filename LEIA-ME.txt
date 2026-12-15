@@ -7,5 +7,7 @@ GEMINI CODE PARA WINDOWS
 3. Baixe o artefato GeminiCode-Windows: tem o instalador e a versão portátil.
 
 O exe não é assinado: o Windows pode mostrar o SmartScreen (Mais informações > Executar assim mesmo).
-No app: engrenagem > Escolher pasta, e coloque sua chave de API.
+No app: engrenagem, coloque sua chave de API.
 Testar no PC com Node instalado: npm install && npm start
+
+ACESSO: todos os discos, menos Windows, Program Files, ProgramData, AppData, .ssh e arquivos de inicialização.
