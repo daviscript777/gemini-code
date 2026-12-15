@@ -11,3 +11,16 @@ No app: engrenagem, coloque sua chave de API.
 Testar no PC com Node instalado: npm install && npm start
 
 ACESSO: todos os discos, menos Windows, Program Files, ProgramData, AppData, .ssh e arquivos de inicialização.
+
+PLUGINS: botão 🧩 no topo. O primeiro é o Roblox Studio. Para criar outro, edite plugins.js.
+
+ROBLOX STUDIO (editar o mapa aberto, ex.: "crie uma montanha"):
+1. Abra o Gemini Code e peça: "conecte ao meu Roblox Studio". A IA instala o plugin (GeminiCodeBridge.lua)
+   em %LOCALAPPDATA%\Roblox\Plugins depois de você confirmar.
+2. Feche e abra o Roblox Studio e abra o seu mapa. Quando o Studio perguntar sobre solicitações HTTP
+   para 127.0.0.1, clique em Permitir. No Output do Studio aparece "[Gemini Code] conectado ao app".
+3. Peça o que quiser: "crie uma montanha de 300 de altura aqui", "faça um lago", "coloque uma torre vermelha".
+   Sem coordenadas, ela usa o ponto para onde a câmera do Studio está olhando.
+Tudo que a IA faz entra no histórico do Studio: Ctrl+Z desfaz. Apagar terreno/objetos e rodar código Lua pedem confirmação.
+O app só conversa com o Studio pelo endereço 127.0.0.1 (porta 34872), protegido por um token secreto.
+O Gemini Code precisa estar aberto enquanto você edita.

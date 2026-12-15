@@ -6,6 +6,8 @@ let win;
 const { blocked, locked, badExt } = require('./guard');
 const launcher = require('./launcher');
 const installed = require('./installed');
+const { createBridge } = require('./studio');
+let bridge = null;   // ponte com o Roblox Studio (criada quando o app abre)
 const { execFile, spawn } = require('child_process');
 const os = require('os');
 const EXTRA = ['SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'APPDATA', 'LOCALAPPDATA'].map(k => process.env[k]);
@@ -99,6 +101,29 @@ const asyncOps = {
     else await shell.openExternal('roblox-studio:1+launchmode:edit');
     return true;
   },
+  // ---- Ponte com o Roblox Studio aberto ----
+  studioStatus: async () => {
+    const f = path.join(process.env.LOCALAPPDATA || '', 'Roblox', 'Plugins', 'GeminiCodeBridge.lua');
+    return { connected: !!bridge && bridge.connected(), error: bridge ? bridge.error() : 'Ponte não iniciada.', pluginInstalled: !!process.env.LOCALAPPDATA && fs.existsSync(f) };
+  },
+  studioCall: async (kind, args) => {
+    if (!bridge) throw Error('Ponte com o Studio não iniciada.');
+    if (!/^[a-z_]{1,40}$/.test(String(kind))) throw Error('Comando inválido.');
+    return await bridge.call(kind, args && typeof args === 'object' ? args : {});
+  },
+  // Instala (ou atualiza) o plugin no Studio. Caminho fixo, escolhido pelo app, com confirmação.
+  studioInstall: async () => {
+    if (!bridge || bridge.error()) throw Error('Ponte com o Studio não iniciada: ' + (bridge ? bridge.error() : ''));
+    if (!process.env.LOCALAPPDATA) throw Error('Não encontrei a pasta local do Windows.');
+    const dir = path.join(process.env.LOCALAPPDATA, 'Roblox', 'Plugins'), file = path.join(dir, 'GeminiCodeBridge.lua');
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Instalar', 'Cancelar'], defaultId: 1, cancelId: 1,
+      title: 'Plugin do Roblox Studio', message: 'Instalar o plugin do Gemini Code no Roblox Studio?',
+      detail: 'Será gravado o arquivo:\n' + file + '\n\nEle deixa a IA criar e editar coisas no mapa aberto (terreno, partes, scripts). Cada ação pode ser desfeita com Ctrl+Z no Studio.' });
+    if (r.response !== 0) return false;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, bridge.pluginSource(path.join(__dirname, 'GeminiCodeBridge.lua')), 'utf8');
+    return true;
+  },
   // Abre um site no navegador padrão. Só http/https, com confirmação nativa mostrando o endereço.
   openUrl: async raw => {
     let u;
@@ -166,7 +191,9 @@ ipcMain.handle('fs-async', (e, op, args) => {
 });
 
 app.whenReady().then(() => {
-  win = new BrowserWindow({
+  bridge = createBridge({ tokenFile: path.join(app.getPath('userData'), 'studio-token.txt') });
+  bridge.start();
+  win =new BrowserWindow({
     width: 960, height: 680, minWidth: 520, minHeight: 400,
     backgroundColor: '#000000', title: 'Gemini Code',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -177,3 +204,4 @@ app.whenReady().then(() => {
   win.loadFile('index.html');
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (bridge) bridge.stop(); });
