@@ -13,5 +13,5 @@ contextBridge.exposeInMainWorld('WebToApkFS', {
   hasAccess: sync('hasAccess'), list: sync('list'), readText: sync('readText'),
   readChunk: sync('readChunk'), writeText: sync('writeText'), mkdir: sync('mkdir'), rename: sync('rename'),
   copyFile: later('copyFile'),
-  moveFile: later('moveFile'), openStudio: later('openStudio'), openUrl: later('openUrl'), listLaunchable: later('listLaunchable'), openApp: later('openApp'), delete: later('delete')
+  moveFile: later('moveFile'), openStudio: later('openStudio'), openUrl: later('openUrl'), listLaunchable: later('listLaunchable'), listInstalled: later('listInstalled'), uninstallApp: later('uninstallApp'), openApp: later('openApp'), delete: later('delete')
 });
