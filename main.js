@@ -12,7 +12,7 @@ const EXTRA = ['SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData',
 const apps_dirs = () => { const h = os.homedir(), pd = process.env.ProgramData, ad = process.env.APPDATA, pub = process.env.PUBLIC;
   return [pd && path.join(pd, 'Microsoft/Windows/Start Menu/Programs'), ad && path.join(ad, 'Microsoft/Windows/Start Menu/Programs'),
     path.join(h, 'Desktop'), path.join(h, 'OneDrive/Desktop'), pub && path.join(pub, 'Desktop')]; };
-const PS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $k='\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty ('HKLM:'+$k),('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'),('HKCU:'+$k) -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Select-Object DisplayName,DisplayVersion,UninstallString,SystemComponent,ParentKeyName | ConvertTo-Json -Compress";
+const PS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $k='\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty ('HKLM:'+$k),('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'),('HKCU:'+$k) -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Select-Object DisplayName,DisplayVersion,UninstallString,SystemComponent,ParentKeyName,QuietUninstallString,PSPath | ConvertTo-Json -Compress";
 const readInstalled = () => new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { maxBuffer: 16e6, windowsHide: true, timeout: 30000 },
   (err, out) => err ? rej(Error('Não consegui ler a lista de programas instalados.')) : res(installed.normalize(out))));
 const drives = () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(l => fs.existsSync(l + ':\\'));
@@ -130,16 +130,24 @@ const asyncOps = {
     const q = String(filter || '').toLowerCase();
     return (await readInstalled()).filter(x => x.name.toLowerCase().includes(q)).map(x => x.name + (x.version ? ' ' + x.version : '')).slice(0, 300);
   },
-  // Abre o desinstalador do próprio programa (o usuário conclui nele; o Windows pede permissão se precisar)
+  // Desinstala o programa de verdade: uma confirmação aqui e o desinstalador roda sozinho (sem janelas), quando o tipo é conhecido
   uninstallApp: async name => {
     const r = installed.pick(await readInstalled(), name);
     if (r.error) throw Error(r.error);
+    const p = installed.plan(r.item), label = r.item.name + (r.item.version ? ' ' + r.item.version : '');
     const ok = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Desinstalar', 'Cancelar'], defaultId: 1, cancelId: 1,
-      title: 'Desinstalar programa', message: 'A IA quer desinstalar: ' + r.item.name + (r.item.version ? ' ' + r.item.version : ''),
-      detail: 'Vai abrir o desinstalador do próprio programa, e você conclui lá.' });
+      title: 'Desinstalar programa', message: 'Desinstalar ' + label + '?',
+      detail: 'O programa será removido do computador.\nComando: ' + (p.exe + ' ' + p.args).trim().slice(0, 300) + (p.silent ? '' : '\nEste programa não tem modo automático: o desinstalador dele vai abrir e você conclui nele.') + (p.machine ? '\nO Windows pode pedir permissão de administrador.' : '') });
     if (ok.response !== 0) return false;
-    spawn(installed.fixCmd(r.item.cmd), { shell: true, detached: true, stdio: 'ignore' }).unref();
-    return r.item.name;
+    const q = s => String(s).replace(/'/g, "''");
+    const ps = "Start-Process -FilePath '" + q(p.exe) + "' " + (p.args ? "-ArgumentList '" + q(p.args) + "' " : '') + (p.machine ? '-Verb RunAs ' : '') + (p.silent ? '-Wait' : '');
+    await new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 600000 }, () => res()));
+    if (!p.silent) return 'ABERTO: o desinstalador de ' + label + ' abriu; o usuário precisa concluir nele.';
+    for (let i = 0; i < 20; i++) {                  // confere se o programa saiu da lista (até ~1 min)
+      await new Promise(r2 => setTimeout(r2, 3000));
+      if (!(await readInstalled()).some(x => x.name === r.item.name)) return 'REMOVIDO: ' + label + ' foi desinstalado.';
+    }
+    return 'NÃO CONFIRMADO: ' + label + ' ainda aparece na lista. Pode estar terminando, ou o usuário recusou a permissão do Windows.';
   },
   // vai para a Lixeira do Windows, não apaga de vez
   delete: async rel => { await shell.trashItem(notRoot(safe(rel))); return true; }
