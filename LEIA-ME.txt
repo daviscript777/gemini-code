@@ -14,7 +14,7 @@ INSTALAR APPS: peça "instale o OBS Studio", "instale o TikTok" etc. A IA instal
    o instalador oficial do Windows, depois de você confirmar. Para incluir outro app, acrescente uma linha em catalog.js (id do winget: "winget search nome").
 
 ANEXOS (áudio, imagem, vídeo, arquivos até 500 MB cada, até 10 por mensagem):
-- 🎤 grava uma mensagem de voz: toque para começar, toque de novo para parar (máx. 6 min), depois Enter. A IA ouve e atende o pedido.
+- 🎤 grava uma mensagem de voz: toque para começar, toque de novo para parar (máx. 6 min), depois Enter (ou aperte Enter durante a gravação para parar e enviar de uma vez). Se o envio falhar, o áudio continua anexado.
 - 📎 escolhe arquivos; também dá para arrastar para a janela ou colar uma imagem (Ctrl+V).
 - Imagens pequenas e áudios mp3/wav pequenos vão junto com a mensagem. Vídeos, áudios longos/outros formatos, PDFs e arquivos grandes
   são enviados em streaming ao Google quando a IA precisa (ferramenta analyze_media) e apagados de lá logo depois.
@@ -38,3 +38,9 @@ ROBLOX STUDIO (editar o mapa aberto, ex.: "crie uma montanha"):
 Tudo que a IA faz entra no histórico do Studio: Ctrl+Z desfaz. Apagar terreno/objetos e rodar código Lua pedem confirmação.
 O app só conversa com o Studio pelo endereço 127.0.0.1 (porta 34872), protegido por um token secreto.
 O Gemini Code precisa estar aberto enquanto você edita.
+
+IMAGENS E VÍDEOS (grátis):
+- Peça normalmente ("crie uma imagem de um dragão") ou use /imagem descrição e /video descrição. Os comandos não gastam a cota do Gemini.
+- Imagem: Pollinations, sem chave. 768x768, com um pequeno logo, uma a cada 45 segundos. Salva em Imagens/Gemini Code.
+- Vídeo: CogVideoX-Flash. Crie uma conta em bigmodel.cn (site chinês), gere uma chave e cole em ⚙ > Chave de vídeo. Salva em Vídeos/Gemini Code.
+- A descrição é enviada a esses serviços. São de terceiros e podem mudar as regras ou sair do ar.

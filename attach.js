@@ -5,6 +5,8 @@ const ATT = (() => {
   const ICON = { image: '🖼', audio: '🎵', video: '🎬', text: '📄', file: '📎' };
   let list = [];                       // anexos esperando o envio: {id,name,size,mime,kind,blobUrl?}
   let rec = null;                      // gravação em andamento
+  let starting = false;                // esperando o Windows liberar o microfone
+  let pendingRec = null;               // termina quando o áudio gravado já virou anexo
   const human = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= MB ? (b / MB).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B';
   const fsx = () => window.WebToApkFS;
   const hasAPI = () => !!(fsx() && typeof fsx().attachPick === 'function');
@@ -27,7 +29,9 @@ const ATT = (() => {
       const RATE = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(dec.duration * RATE)), RATE);
       const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
       const out = await off.startRendering();
-      return { wav: pcmToWav(out.getChannelData(0), RATE), seconds: dec.duration };
+      const ch = out.getChannelData(0); let peak = 0;
+      for (let i = 0; i < ch.length; i += 7) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+      return { wav: pcmToWav(ch, RATE), seconds: dec.duration, peak };
     } finally { ctx.close(); }
   }
 
@@ -69,37 +73,48 @@ const ATT = (() => {
   // ---------- gravação de áudio ----------
   async function toggleRec() {
     if (rec) return stopRec();
+    if (starting || pendingRec) return;
     if (!hasAPI()) return notify('Gravação só funciona no app para Windows.');
     let stream;
+    starting = true;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (e) { return notify(e && e.name === 'NotFoundError' ? 'Não encontrei nenhum microfone.' : 'Sem acesso ao microfone. No Windows: Configurações > Privacidade > Microfone > permitir apps da área de trabalho.'); }
+    finally { starting = false; }
     const chunks = [], mr = new MediaRecorder(stream);
     rec = { mr, stream, secs: 0 };
+    let done; pendingRec = new Promise(r => { done = r; });
+    const finish = ok => { pendingRec = null; done(ok); $('in').focus(); };
     mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
       clearInterval(rec.timer); stream.getTracks().forEach(t => t.stop());
       const secs = rec.secs; rec = null; render();
-      if (!chunks.length || secs < 1) return notify('Gravação muito curta.');
+      let ok = false;
+      if (!chunks.length || secs < 1) { notify('Gravação muito curta.'); return finish(ok); }
       try {
         notify('Preparando o áudio…');
-        const { wav, seconds } = await toWav(new Blob(chunks));
+        const { wav, seconds, peak } = await toWav(new Blob(chunks));
+        if (peak < 0.01) return notify('A gravação saiu muda. Confira o microfone padrão do Windows (Configurações > Sistema > Som > Entrada) e se ele não está sem som.');
         const name = 'voz-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '-') + '.wav';
         const res = await fsx().attachBlob(name, wav);
         const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
         add(res, { blobUrl: url });
+        ok = (res.added || []).length > 0;
         if (!(res.added || []).length) URL.revokeObjectURL(url);
         else notify('Áudio de ' + mmss(seconds) + ' pronto. Aperte Enter para enviar.');
       } catch (e) { notify('Não consegui preparar o áudio: ' + e.message); }
+      finally { finish(ok); }
     };
+    mr.onerror = e => notify('Erro na gravação: ' + ((e.error && e.error.message) || 'desconhecido'));
     mr.start();
     rec.timer = setInterval(() => { rec.secs++; const c = $('recChip'); if (c) c.textContent = '● Gravando ' + mmss(rec.secs) + ' — toque no 🎤 para parar'; if (rec.secs >= MAX_REC_S) stopRec(); }, 1000);
     render();
+    $('in').focus();                    // assim o Enter envia o áudio, em vez de clicar no 🎤 de novo
   }
   function stopRec() { if (rec && rec.mr.state !== 'inactive') rec.mr.stop(); }
 
   // ---------- envio ----------
+  const TRANSCRIBE = 'Transcreva fielmente a fala deste áudio, no idioma em que foi falado. Responda SOMENTE com a transcrição, sem comentários. Se não houver fala, responda exatamente: [sem fala]';
   const inlineImage = a => a.kind === 'image' && a.size <= INLINE_IMAGE && /^image\/(png|jpeg|webp|gif)$/.test(a.mime);
-  const inlineAudio = a => a.kind === 'audio' && a.size <= INLINE_AUDIO && /^audio\/(mp3|wav)$/.test(a.mime) && cfg.prov !== 'claude';
   const inlineText = a => a.kind === 'text' && a.size <= 30 * 1024;
   const label = (text, media) => (text ? text + '\n' : '') + media.map(a => (ICON[a.kind] || '📎') + ' ' + a.name + ' (' + human(a.size) + ')').join('\n');
 
@@ -109,9 +124,16 @@ const ATT = (() => {
     for (const a of media) {
       let how;
       if (inlineImage(a)) { const r = await fsx().attachRead(a.id, INLINE_IMAGE); parts.images.push({ mime: a.mime, b64: r.b64 }); how = 'imagem enviada junto: você consegue ver'; }
-      else if (inlineAudio(a)) { const r = await fsx().attachRead(a.id, INLINE_AUDIO); parts.audios.push({ format: a.mime === 'audio/wav' ? 'wav' : 'mp3', b64: r.b64 }); how = 'áudio enviado junto: você consegue ouvir'; }
+      else if (a.kind === 'audio' && cfg.prov === 'gemini') {
+        notify('Transcrevendo o áudio…');
+        const t = String(await fsx().attachAnalyze(a.id, TRANSCRIBE, cfg.key, cfg.model)).trim();
+        if (!t || /^\[sem fala\]/i.test(t)) throw Error('Não ouvi nenhuma fala em "' + a.name + '". Confira o microfone e grave de novo.');
+        say('🎤 Entendi: ' + t, false, 'diag');
+        lines.push('--- transcrição do áudio ' + a.name + ' ---\n' + t + '\n--- fim ---'); how = 'já transcrito abaixo (é o que o usuário falou)';
+      }
+      else if (a.kind === 'audio') how = 'NÃO dá para ouvir com este provedor (só o Google Gemini ouve áudio). Avise o usuário';
       else if (inlineText(a)) { const r = await fsx().attachText(a.id); lines.push('--- conteúdo de ' + a.name + ' ---\n' + r.text + '\n--- fim ---'); how = 'texto incluído abaixo'; }
-      else how = 'NÃO veio junto' + (a.kind === 'audio' || a.kind === 'video' || a.kind === 'image' || a.mime === 'application/pdf' ? ': use analyze_media com este id para ouvir/ver' : ': use save_attachment para guardar numa pasta') ;
+      else how = 'NÃO veio junto' + (a.kind === 'video' || a.kind === 'image' || a.mime === 'application/pdf' ? ': use analyze_media com este id para ouvir/ver' : ': use save_attachment para guardar numa pasta') ;
       lines.unshift('- id=' + a.id + ' | ' + a.name + ' | ' + a.kind + ' | ' + human(a.size) + ' | ' + how);
     }
     const heads = lines.filter(l => l.startsWith('- id=')), bodies = lines.filter(l => !l.startsWith('- id='));
@@ -143,7 +165,8 @@ const ATT = (() => {
 
   return {
     pending: () => list.slice(), label, prepare, mapOpenAI, mapClaude, pcmToWav,
-    clear() { for (const a of list) if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); list = []; render(); },
-    recording: () => !!rec
+    clear(sent) { const ids = new Set(sent.map(a => a.id)); for (const a of list) if (ids.has(a.id) && a.blobUrl) URL.revokeObjectURL(a.blobUrl); list = list.filter(a => !ids.has(a.id)); render(); },
+    recording: () => !!pendingRec,
+    finishRecording() { const p = pendingRec; stopRec(); return p; }
   };
 })();

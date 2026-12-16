@@ -1,6 +1,7 @@
 // Envia um arquivo grande (até 500 MB) ao Google Gemini pela Files API e faz uma pergunta sobre ele.
 // O arquivo é lido do disco em streaming (nunca inteiro na memória) e apagado do Google no final.
 const fs = require('fs'), http = require('http'), https = require('https');
+const { INLINE_AUDIO } = require('./media');
 
 const BASE = 'https://generativelanguage.googleapis.com';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -38,11 +39,38 @@ function putStream(url, file, size, key) {
   });
 }
 
+// Faz a pergunta sobre o arquivo; se o Google estiver ocupado, tenta mais duas vezes
+async function generate(base, mdl, H, part, question, waitMs) {
+  let g;
+  for (let i = 0; ; i++) {
+    try {
+      g = await jfetch(base + '/v1beta/models/' + mdl + ':generateContent', {
+        method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(180000),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [part, { text: String(question || 'Descreva o conteúdo deste arquivo.') }] }] })
+      }, 'analisar');
+      break;
+    } catch (e) {
+      if (i >= 2 || !/HTTP 5\d\d|Limite de uso/.test(e.message)) throw e;
+      await sleep(waitMs);
+    }
+  }
+  const c = g.j.candidates && g.j.candidates[0];
+  const text = c && c.content && c.content.parts ? c.content.parts.map(p => p.text || '').join('').trim() : '';
+  if (!text) throw Error('A IA não devolveu texto' + (g.j.promptFeedback && g.j.promptFeedback.blockReason ? ' (bloqueado: ' + g.j.promptFeedback.blockReason + ')' : '') + '.');
+  return text;
+}
+
 async function analyze({ file, name, mime, size, question, key, model, base = BASE, onStatus = () => {}, pollMs = 3000, maxWaitMs = 600000 }) {
   if (!key) throw Error('Configure a chave da API do Gemini (⚙) para analisar arquivos.');
   const mdl = String(model || '').replace(/^models\//, '');
   if (!/^[A-Za-z0-9._-]{1,80}$/.test(mdl)) throw Error('Nome de modelo inválido.');
   const H = { 'x-goog-api-key': key };
+  // Áudio curto (como a gravação do 🎤) vai direto no pedido: mais rápido, sem a etapa de envio de arquivo
+  if (/^audio\//.test(mime) && size <= INLINE_AUDIO) {
+    const data = (await fs.promises.readFile(file)).toString('base64');
+    onStatus('Ouvindo…');
+    return generate(base, mdl, H, { inline_data: { mime_type: mime, data } }, question, pollMs);
+  }
   onStatus('Enviando "' + name + '" ao Google…');
   const start = await jfetch(base + '/upload/v1beta/files', {
     method: 'POST',
@@ -64,14 +92,7 @@ async function analyze({ file, name, mime, size, question, key, model, base = BA
       f = (await jfetch(base + '/v1beta/' + f.name, { headers: H }, 'consultar processamento')).j;
     }
     onStatus('Analisando…');
-    const g = await jfetch(base + '/v1beta/models/' + mdl + ':generateContent', {
-      method: 'POST', headers: { ...H, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ file_data: { mime_type: mime, file_uri: f.uri } }, { text: String(question || 'Descreva o conteúdo deste arquivo.') }] }] })
-    }, 'analisar');
-    const c = g.j.candidates && g.j.candidates[0];
-    const text = c && c.content && c.content.parts ? c.content.parts.map(p => p.text || '').join('').trim() : '';
-    if (!text) throw Error('A IA não devolveu texto' + (g.j.promptFeedback && g.j.promptFeedback.blockReason ? ' (bloqueado: ' + g.j.promptFeedback.blockReason + ')' : '') + '.');
-    return text;
+    return await generate(base, mdl, H, { file_data: { mime_type: mime, file_uri: f.uri } }, question, pollMs);
   } finally {
     fetch(base + '/v1beta/' + f.name, { method: 'DELETE', headers: H }).catch(() => {});   // não deixa o arquivo guardado no Google
   }

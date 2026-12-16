@@ -10,6 +10,7 @@ const { createBridge } = require('./studio');
 const catalog = require('./catalog');
 const media = require('./media');
 const gemini = require('./gemini');
+const gen = require('./gen');
 const crypto = require('crypto');
 let bridge = null;   // ponte com o Roblox Studio (criada quando o app abre)
 const { execFile, spawn } = require('child_process');
@@ -94,6 +95,8 @@ function safe(rel = '') {
 const notRoot = full => { if (locked(full)) throw Error('Essa pasta é essencial: não pode ser apagada, movida nem renomeada.'); return full; };
 const free = full => { if (fs.existsSync(full)) throw Error('O destino já existe.'); return full; };
 
+const genResult = r => ({ file: r.file.replace(/\\/g, '/'), mime: r.mime, data: r.data });
+
 const ops = {
   home: () => os.homedir().replace(/\\/g, '/'),
   hasAccess: () => true,
@@ -162,6 +165,10 @@ const asyncOps = {
     else await shell.openExternal('roblox-studio:1+launchmode:edit');
     return true;
   },
+
+  // ---- Gerar imagem e vídeo (grátis). Salva em Imagens/Gemini Code e Vídeos/Gemini Code ----
+  genImage: async prompt => genResult(await gen.image({ prompt, dir: path.join(app.getPath('pictures'), 'Gemini Code') })),
+  genVideo: async (prompt, key) => genResult(await gen.video({ prompt, key, dir: path.join(app.getPath('videos'), 'Gemini Code') })),
 
   // ---- Anexos ----
   attachPick: async () => {

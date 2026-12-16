@@ -9,7 +9,7 @@
   "build": {
     "appId": "com.arquivoscomia.app",
     "productName": "Gemini Code",
-    "files": ["main.js", "fundo.png", "guard.js", "launcher.js", "installed.js", "preload.js", "plugins.js", "studio.js", "catalog.js", "media.js", "gemini.js", "attach.js", "GeminiCodeBridge.lua", "index.html", "app.js"],
+    "files": ["main.js", "fundo.png", "guard.js", "launcher.js", "installed.js", "preload.js", "plugins.js", "studio.js", "catalog.js", "media.js", "gemini.js", "gen.js", "attach.js", "GeminiCodeBridge.lua", "index.html", "app.js"],
     "win": { "target": ["nsis", "portable"] },
     "nsis": { "artifactName": "GeminiCode-Instalador-${version}.${ext}" },
     "portable": { "artifactName": "GeminiCode-Portatil-${version}.${ext}" }

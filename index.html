@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; media-src blob:; connect-src https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'self' blob:; connect-src https:">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#000000">
 <title>Gemini Code</title>
@@ -16,7 +16,7 @@ dialog{width:min(92%,480px);max-height:85dvh;overflow:auto;padding:16px;backgrou
 #chat{background:linear-gradient(#0009,#0009),url(fundo.png) center/auto 100% no-repeat #000}#composer{background:transparent}.m,.terminal-welcome{text-shadow:0 0 4px #000,0 0 2px #000}
 .plug{padding:10px 0;border-bottom:1px solid #333}.plug b{display:block;color:#b8f5b8;font-size:13px}.plug p{margin:6px 0}.plug small{display:block;color:#888;font-size:10px;margin-bottom:8px}
 #attach,#mic{flex:none;width:34px;height:34px;min-height:34px;padding:0;border:1px solid #444;border-radius:4px;background:#111;color:#eee;font-size:16px}#mic.on{background:#5a1111;border-color:#c33;animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.55}}
-#chips{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:4px 9px 0;background:transparent}.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid #3d5e43;border-radius:4px;background:#0b140c;color:#b8f5b8;font:12px ui-monospace,monospace}.chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip button{min-height:0;padding:1px 6px;font-size:12px;border-color:#2b4a30;background:#000}.chip.rec{border-color:#c33;color:#ff9a9a;background:#1a0808;padding-right:8px}
+#chips{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:4px 9px 0;background:transparent}.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid #3d5e43;border-radius:4px;background:#0b140c;color:#b8f5b8;font:12px ui-monospace,monospace}.chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip button{min-height:0;padding:1px 6px;font-size:12px;border-color:#2b4a30;background:#000}.gen{display:block;max-width:min(100%,420px);max-height:55vh;margin-top:6px;border:1px solid #333;border-radius:4px}.chip.rec{border-color:#c33;color:#ff9a9a;background:#1a0808;padding-right:8px}
 body.dropping::after{content:'Solte os arquivos para anexar (até 500 MB cada)';position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#000c;border:2px dashed #67d77a;color:#b8f5b8;font:16px ui-monospace,monospace;pointer-events:none}
 </style>
 </head>
@@ -36,6 +36,7 @@ Use Settings to configure the API and storage access.</div></div></main>
 <label>Provedor<select id="prov"><option value="gemini">Google Gemini</option><option value="claude">Anthropic (Claude)</option><option value="openai">Compatível com OpenAI</option></select></label>
 <label>Chave da API<input id="key" type="password" autocomplete="off" placeholder="Cole sua chave de API"></label>
 <label>Modelo<input id="model" autocomplete="off"></label><label id="urlL">Endereço da API<input id="url" autocomplete="url"></label>
+<label>Chave de vídeo (grátis, bigmodel.cn)<input id="vkey" type="password" autocomplete="off" placeholder="Só para gerar vídeos; imagens não precisam"></label>
 <p class="hint">A chave fica salva somente neste computador. Se estiver inválida, sem créditos ou atingir o limite, o app mostrará um aviso. Nunca compartilhe sua chave.</p>
 <div class="actions"><button class="secondary" id="cancel">Cancelar</button><button class="secondary" id="test">Testar chave</button><button id="save">Salvar configuração</button></div></dialog>
 <dialog id="ask"><h2>Confirmar ação</h2><p id="q"></p><div class="actions"><button class="secondary" id="no">Cancelar</button><button id="yes">Confirmar</button></div></dialog>
