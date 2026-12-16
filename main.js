@@ -16,8 +16,15 @@ const apps_dirs = () => { const h = os.homedir(), pd = process.env.ProgramData, 
   return [pd && path.join(pd, 'Microsoft/Windows/Start Menu/Programs'), ad && path.join(ad, 'Microsoft/Windows/Start Menu/Programs'),
     path.join(h, 'Desktop'), path.join(h, 'OneDrive/Desktop'), pub && path.join(pub, 'Desktop')]; };
 const PS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $k='\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty ('HKLM:'+$k),('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'),('HKCU:'+$k) -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Select-Object DisplayName,DisplayVersion,UninstallString,SystemComponent,ParentKeyName,QuietUninstallString,PSPath | ConvertTo-Json -Compress";
-const readInstalled = () => new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { maxBuffer: 16e6, windowsHide: true, timeout: 30000 },
-  (err, out) => err ? rej(Error('Não consegui ler a lista de programas instalados.')) : res(installed.normalize(out))));
+const PS_APPX = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -ne 'System' -and $_.Publisher -notmatch 'Microsoft' } | Select-Object Name,PackageFullName,Version | ConvertTo-Json -Compress";
+const psRun = (cmd, ms = 30000) => new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { maxBuffer: 16e6, windowsHide: true, timeout: ms }, (err, out) => res(err ? null : out)));
+const readInstalled = async () => {
+  const reg = await psRun(PS);
+  if (reg === null) throw Error('Não consegui ler a lista de programas instalados.');
+  const apx = await psRun(PS_APPX);                       // se falhar, só ficam os programas do registro
+  const all = installed.normalize(reg).concat(apx ? installed.normalizeAppx(apx) : []);
+  return all.sort((a, b) => a.name.localeCompare(b.name));
+};
 
 // ---- winget (no Windows 10 antigo ele pode não existir: o app instala sozinho, com confirmação) ----
 const runQuiet = (exe, args, ms = 30000) => new Promise(res => execFile(exe, args, { windowsHide: true, timeout: ms, encoding: 'utf8' }, err => res(!err)));

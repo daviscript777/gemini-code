@@ -27,6 +27,18 @@ function pick(list, query) {
   if (hits.length === 1) return { item: hits[0] };
   return { error: hits.length ? 'Vários encontrados, qual deles? ' + hits.slice(0, 15).map(x => x.name).join(', ') : 'Não encontrei "' + query + '" entre os programas que posso desinstalar. Use list_apps para ver a lista.' };
 }
+// Apps empacotados (MSIX/Loja), que não aparecem no registro. Só os que não são da Microsoft nem do sistema.
+function normalizeAppx(json) {
+  let raw; try { raw = JSON.parse(json); } catch { return []; }
+  if (raw && !Array.isArray(raw)) raw = [raw];
+  const out = [];
+  for (const r of raw || []) {
+    const name = String(r.Name || '').trim(), full = String(r.PackageFullName || '').trim();
+    if (!name || !/^[A-Za-z0-9._~-]+$/.test(full) || PROTECTED.test(name) || /^(microsoft|windows|nvidia|realtek|intel|amd)\b/i.test(name)) continue;
+    out.push({ name, version: r.Version ? String(r.Version) : '', cmd: 'appx', appx: full, quiet: '', scope: 'user' });
+  }
+  return out;
+}
 // MSI: o registro às vezes guarda "/I{GUID}" (modificar); queremos "/X{GUID}" (desinstalar)
 const fixCmd = c => /msiexec/i.test(c) ? c.replace(/\/I(\s*\{)/i, '/X$1') : c;
 
@@ -37,6 +49,7 @@ function split(cmd) {
 }
 // Monta o comando de desinstalação automática (sem janelas) quando o tipo de desinstalador é conhecido
 function plan(it) {
+  if (it.appx) return { exe: 'powershell.exe', args: '-NoProfile -NonInteractive -Command "Remove-AppxPackage -Package \'' + it.appx + '\'"', silent: true, machine: false };
   const machine = it.scope === 'machine';
   if (it.quiet) return { ...split(fixCmd(it.quiet)), silent: true, machine };
   const s = split(fixCmd(it.cmd)), base = s.exe.toLowerCase().split(/[\\/]/).pop();
@@ -47,4 +60,4 @@ function plan(it) {
   else if (base === 'update.exe' && /--uninstall/.test(s.args) && !/\s-s\b/.test(s.args)) add = ' -s'; // Squirrel (ex.: Discord)
   return { exe: s.exe, args: (s.args + add).trim(), silent: !!add, machine };
 }
-module.exports = { normalize, pick, fixCmd, plan, PROTECTED };
+module.exports = { normalize, normalizeAppx, pick, fixCmd, plan, PROTECTED };
