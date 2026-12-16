@@ -13,6 +13,15 @@ Testar no PC com Node instalado: npm install && npm start
 INSTALAR APPS: peça "instale o OBS Studio", "instale o TikTok" etc. A IA instala só apps do catálogo (catalog.js, mais de 50) usando o winget,
    o instalador oficial do Windows, depois de você confirmar. Para incluir outro app, acrescente uma linha em catalog.js (id do winget: "winget search nome").
 
+ANEXOS (áudio, imagem, vídeo, arquivos até 500 MB cada, até 10 por mensagem):
+- 🎤 grava uma mensagem de voz: toque para começar, toque de novo para parar (máx. 6 min), depois Enter. A IA ouve e atende o pedido.
+- 📎 escolhe arquivos; também dá para arrastar para a janela ou colar uma imagem (Ctrl+V).
+- Imagens pequenas e áudios mp3/wav pequenos vão junto com a mensagem. Vídeos, áudios longos/outros formatos, PDFs e arquivos grandes
+  são enviados em streaming ao Google quando a IA precisa (ferramenta analyze_media) e apagados de lá logo depois.
+- Ouvir/ver áudio, vídeo e arquivos grandes exige o provedor Google Gemini. Com Claude/OpenAI só imagens pequenas funcionam.
+- Tipos que a IA abre: áudio, vídeo, imagem, PDF, texto/código. Outros (zip, docx...) ela só guarda numa pasta (save_attachment).
+- Se o microfone não funcionar: Configurações do Windows > Privacidade > Microfone > permitir apps da área de trabalho.
+
 WINDOWS 10: funciona (versão 1809 ou mais nova). Se o PC não tiver o winget, o app oferece instalá-lo sozinho na primeira vez.
 
 ACESSO: todos os discos, menos Windows, Program Files, ProgramData, AppData, .ssh e arquivos de inicialização.

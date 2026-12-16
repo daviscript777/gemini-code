@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -8,6 +8,9 @@ const launcher = require('./launcher');
 const installed = require('./installed');
 const { createBridge } = require('./studio');
 const catalog = require('./catalog');
+const media = require('./media');
+const gemini = require('./gemini');
+const crypto = require('crypto');
 let bridge = null;   // ponte com o Roblox Studio (criada quando o app abre)
 const { execFile, spawn } = require('child_process');
 const os = require('os');
@@ -51,6 +54,29 @@ async function ensureWinget() {
   w = await findWinget();
   if (!w) throw Error('Não consegui instalar o winget automaticamente. Instale o "Instalador de Aplicativo" na Microsoft Store (ou em aka.ms/getwinget), reinicie o Gemini Code e tente de novo.');
   return w;
+}
+
+// ---- Anexos (áudio, imagem, vídeo, arquivos até 500 MB) ----
+// Cada anexo ganha um id curto; a IA se refere a ele por esse id. Os arquivos ficam onde estão (só lidos), exceto
+// colados/gravados, que vão para uma pasta temporária apagada depois de 1 dia.
+const attachments = new Map();
+const attDir = () => path.join(app.getPath('temp'), 'GeminiCode-anexos');
+const attInfo = (id, a) => ({ id, name: a.name, size: a.size, mime: a.mime, kind: media.kindOf(a.mime) });
+function attRegister(p, temp) {
+  const name = path.basename(p);
+  let st; try { st = fs.statSync(p); } catch { return { rejected: { name, reason: 'não consegui abrir o arquivo' } }; }
+  if (!st.isFile()) return { rejected: { name, reason: 'não é um arquivo' } };
+  if (st.size > media.MAX_BYTES) return { rejected: { name, reason: 'passa de 500 MB (' + media.human(st.size) + ')' } };
+  if (st.size === 0) return { rejected: { name, reason: 'o arquivo está vazio' } };
+  const id = crypto.randomBytes(3).toString('hex');
+  const a = { path: p, name, size: st.size, mime: media.mimeOf(name), temp: !!temp };
+  attachments.set(id, a);
+  return { info: attInfo(id, a) };
+}
+const attGet = id => { const a = attachments.get(String(id || '').trim()); if (!a || !fs.existsSync(a.path)) throw Error('Anexo "' + id + '" não está mais disponível (o app foi reaberto ou o arquivo foi apagado). Peça ao usuário para anexar de novo.'); return a; };
+const attResult = list => ({ added: list.filter(x => x.info).map(x => x.info), rejected: list.filter(x => x.rejected).map(x => x.rejected) });
+function attCleanup() {
+  try { for (const n of fs.readdirSync(attDir())) { const f = path.join(attDir(), n); if (Date.now() - fs.statSync(f).mtimeMs > 864e5) fs.rmSync(f, { force: true }); } } catch {}
 }
 const drives = () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(l => fs.existsSync(l + ':\\'));
 
@@ -135,6 +161,46 @@ const asyncOps = {
     if (full) { const err = await shell.openPath(full); if (err) throw Error(err); }
     else await shell.openExternal('roblox-studio:1+launchmode:edit');
     return true;
+  },
+
+  // ---- Anexos ----
+  attachPick: async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Anexar arquivos (até 500 MB cada)', properties: ['openFile', 'multiSelections'] });
+    return attResult(r.canceled ? [] : r.filePaths.slice(0, 10).map(p => attRegister(p, false)));
+  },
+  attachPaths: async paths => attResult((Array.isArray(paths) ? paths : []).slice(0, 10).filter(p => typeof p === 'string' && p).map(p => attRegister(p, false))),
+  attachBlob: async (name, data) => {
+    const buf = Buffer.from(data);
+    if (buf.length > media.MAX_BLOB) return attResult([{ rejected: { name, reason: 'grande demais para colar/gravar (use 📎)' } }]);
+    fs.mkdirSync(attDir(), { recursive: true });
+    const p = path.join(attDir(), crypto.randomBytes(3).toString('hex') + '-' + media.safeName(name));
+    fs.writeFileSync(p, buf);
+    return attResult([attRegister(p, true)]);
+  },
+  attachRead: async (id, maxBytes) => {
+    const a = attGet(id), kind = media.kindOf(a.mime), limit = Math.min(Number(maxBytes) || media.INLINE_AUDIO, media.INLINE_AUDIO);
+    if (a.size > limit) throw Error('Arquivo grande demais para ir junto com a mensagem.');
+    const buf = await fs.promises.readFile(a.path);
+    return { name: a.name, mime: a.mime, kind, b64: buf.toString('base64') };
+  },
+  attachText: async id => { const a = attGet(id); const fd = fs.openSync(a.path, 'r'); try { const b = Buffer.alloc(Math.min(a.size, media.INLINE_TEXT)); fs.readSync(fd, b, 0, b.length, 0); return { text: b.toString('utf8'), truncated: a.size > media.INLINE_TEXT }; } finally { fs.closeSync(fd); } },
+  attachForget: async id => { const a = attachments.get(String(id)); if (a) { attachments.delete(String(id)); if (a.temp) fs.rm(a.path, { force: true }, () => {}); } return true; },
+  // Salva uma cópia do anexo numa pasta/arquivo do computador (nunca sobrescreve, mesmas regras de segurança dos outros arquivos)
+  attachSave: async (id, to) => {
+    const a = attGet(id);
+    let dest = safe(to);
+    if (fs.existsSync(dest) && fs.statSync(dest).isDirectory()) dest = path.join(dest, media.safeName(a.name));
+    badExt(dest);
+    if (fs.existsSync(dest)) throw Error('O destino já existe: ' + to);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    await fs.promises.copyFile(a.path, dest, fs.constants.COPYFILE_EXCL);
+    return dest.replace(/\\/g, '/');
+  },
+  // Pergunta algo sobre o anexo (áudio, vídeo, imagem grande, PDF, texto) usando o Gemini
+  attachAnalyze: async (id, question, key, model) => {
+    const a = attGet(id);
+    if (!media.geminiCan(a.mime)) throw Error('A IA não consegue abrir arquivos desse tipo (' + a.mime + '). Ela lê áudio, vídeo, imagem, PDF e texto. Posso salvar o arquivo numa pasta com save_attachment.');
+    return await gemini.analyze({ file: a.path, name: a.name, mime: a.mime, size: a.size, question, key, model });
   },
   // ---- Instalar apps do catálogo (catalog.js) pelo winget ----
   listInstallable: async filter => catalog.list(filter).map(x => x.name + ' (' + x.cat + ')'),
@@ -245,6 +311,10 @@ ipcMain.handle('fs-async', (e, op, args) => {
 });
 
 app.whenReady().then(() => {
+  attCleanup();
+  const own = wc => !!win && wc === win.webContents;
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(own(wc) && perm === 'media'));   // só o microfone, só para a janela do app
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => own(wc) && perm === 'media');
   bridge = createBridge({ tokenFile: path.join(app.getPath('userData'), 'studio-token.txt') });
   bridge.start();
   win =new BrowserWindow({

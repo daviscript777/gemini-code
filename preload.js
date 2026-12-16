@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const sync = op => (...args) => {
   const r = ipcRenderer.sendSync('fs', op, args);
   if (r.error) throw Error(r.error);
@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld('WebToApkFS', {
   hasAccess: sync('hasAccess'), list: sync('list'), readText: sync('readText'),
   readChunk: sync('readChunk'), writeText: sync('writeText'), mkdir: sync('mkdir'), rename: sync('rename'),
   copyFile: later('copyFile'),
-  moveFile: later('moveFile'), openStudio: later('openStudio'), listInstallable: later('listInstallable'), installApp: later('installApp'), studioStatus: later('studioStatus'), studioCall: later('studioCall'), studioInstall: later('studioInstall'), openUrl: later('openUrl'), listLaunchable: later('listLaunchable'), listInstalled: later('listInstalled'), uninstallApp: later('uninstallApp'), openApp: later('openApp'), delete: later('delete')
+  moveFile: later('moveFile'), openStudio: later('openStudio'), pathOf: f => { try { return webUtils.getPathForFile(f) || ''; } catch { return ''; } }, attachPick: later('attachPick'), attachPaths: later('attachPaths'), attachBlob: later('attachBlob'), attachRead: later('attachRead'), attachText: later('attachText'), attachForget: later('attachForget'), attachSave: later('attachSave'), attachAnalyze: later('attachAnalyze'),
+  listInstallable: later('listInstallable'), installApp: later('installApp'), studioStatus: later('studioStatus'), studioCall: later('studioCall'), studioInstall: later('studioInstall'), openUrl: later('openUrl'), listLaunchable: later('listLaunchable'), listInstalled: later('listInstalled'), uninstallApp: later('uninstallApp'), openApp: later('openApp'), delete: later('delete')
 });

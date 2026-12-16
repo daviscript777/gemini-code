@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; connect-src https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; media-src blob:; connect-src https:">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#000000">
 <title>Gemini Code</title>
@@ -15,6 +15,9 @@ main.terminal{flex:1;min-height:0;overflow:hidden;background:#000;padding:7px 0 
 dialog{width:min(92%,480px);max-height:85dvh;overflow:auto;padding:16px;background:#090909;border:1px solid #555;border-radius:5px;color:#eee}dialog::backdrop{background:#000b}dialog h2{margin:0 0 14px;font-size:16px;color:#fff}dialog h3,.storage-settings h3{font-size:11px;letter-spacing:1px;color:#9edca6;margin:12px 0}.storage-settings{border:1px solid #333;padding:10px;margin-bottom:15px}.storage-status{display:grid;gap:4px}.storage-status b{font-size:12px}.storage-status small,.hint{color:#999;font-size:11px}.statuspill{display:inline-block;width:max-content;padding:3px 7px;border:1px solid #555;color:#ddd;font-size:10px}.statuspill.ok{border-color:#397b45;color:#9ee5a7}.statuspill.warn{border-color:#78632c;color:#e8d46a}.storage-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.storage-actions button{flex:1 1 110px}dialog label{display:block;font-size:11px;margin:12px 0;color:#bbb}dialog input,dialog select{display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #444;border-radius:4px;background:#000;color:#eee;font:13px ui-monospace,monospace}dialog p{color:#aaa;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;justify-content:flex-end;gap:7px;margin-top:16px;flex-wrap:wrap}.loglist{max-height:45dvh;overflow:auto;font-size:11px}.logitem{padding:9px 0;border-bottom:1px solid #333}.logitem b{display:block;color:#b8f5b8}.toast{position:fixed;z-index:30;left:50%;bottom:18px;transform:translateX(-50%);background:#222;color:#fff;border:1px solid #555;border-radius:4px;padding:10px 14px;font-size:11px;max-width:90%}[hidden]{display:none!important}
 #chat{background:linear-gradient(#0009,#0009),url(fundo.png) center/auto 100% no-repeat #000}#composer{background:transparent}.m,.terminal-welcome{text-shadow:0 0 4px #000,0 0 2px #000}
 .plug{padding:10px 0;border-bottom:1px solid #333}.plug b{display:block;color:#b8f5b8;font-size:13px}.plug p{margin:6px 0}.plug small{display:block;color:#888;font-size:10px;margin-bottom:8px}
+#attach,#mic{flex:none;width:34px;height:34px;min-height:34px;padding:0;border:1px solid #444;border-radius:4px;background:#111;color:#eee;font-size:16px}#mic.on{background:#5a1111;border-color:#c33;animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.55}}
+#chips{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:4px 9px 0;background:transparent}.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid #3d5e43;border-radius:4px;background:#0b140c;color:#b8f5b8;font:12px ui-monospace,monospace}.chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip button{min-height:0;padding:1px 6px;font-size:12px;border-color:#2b4a30;background:#000}.chip.rec{border-color:#c33;color:#ff9a9a;background:#1a0808;padding-right:8px}
+body.dropping::after{content:'Solte os arquivos para anexar (até 500 MB cada)';position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#000c;border:2px dashed #67d77a;color:#b8f5b8;font:16px ui-monospace,monospace;pointer-events:none}
 </style>
 </head>
 <body>
@@ -25,7 +28,8 @@ Gemini-powered file assistant
 
 Type a task below to get started.
 Use Settings to configure the API and storage access.</div></div></main>
-<section id="composer" aria-label="Linha de comando"><span class="promptmark">~ $</span><div class="inputline"><span id="terminalCursor" class="terminal-cursor" aria-hidden="true"></span><input id="in" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="false" aria-label="Digite um comando" autofocus placeholder="" /></div><button id="send" aria-label="Executar">↵</button></section>
+<div id="chips" hidden></div>
+<section id="composer" aria-label="Linha de comando"><span class="promptmark">~ $</span><div class="inputline"><span id="terminalCursor" class="terminal-cursor" aria-hidden="true"></span><input id="in" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="false" aria-label="Digite um comando" autofocus placeholder="" /></div><button id="attach" aria-label="Anexar arquivos" title="Anexar arquivos, imagens, vídeos (até 500 MB)">📎</button><button id="mic" aria-label="Gravar áudio" title="Gravar mensagem de voz">🎤</button><button id="send" aria-label="Executar">↵</button></section>
 <dialog id="set"><h2>Configurações</h2>
 <div class="storage-settings"><h3>ARMAZENAMENTO</h3><div class="storage-status"><b id="folderTitle">Nenhuma pasta autorizada</b><small id="st">Escolha uma pasta para começar</small><span class="statuspill" id="folderBadge">Desconectado</span></div><div class="actions storage-actions"><button id="broadAccess">Ativar acesso amplo</button><button class="secondary" id="pick" hidden>Escolher pasta</button><button class="secondary" id="logs">Atividades salvas</button></div><p class="hint" id="storageHint">Pastas do sistema protegidas.</p></div>
 <h3>INTELIGÊNCIA ARTIFICIAL</h3>
@@ -40,4 +44,5 @@ Use Settings to configure the API and storage access.</div></div></main>
 <span id="aiBadge" hidden></span><div id="toast" class="toast" hidden></div>
 <script src="plugins.js"></script>
 <script src="app.js"></script>
+<script src="attach.js"></script>
 </body></html>
